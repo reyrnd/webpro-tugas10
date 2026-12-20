@@ -91,6 +91,67 @@ Frontend berjalan di `http://localhost:3000`.
 <img width="257" height="530" alt="image" src="https://github.com/user-attachments/assets/b8379af1-8c07-411f-b418-b829a4cfaf19" /> 
 <img width="263" height="531" alt="image" src="https://github.com/user-attachments/assets/8be97860-0748-48d5-824e-aaa3a2afda6a" />
 
+---
+
+## Bab 12 — Unit Testing & Optimisasi Performa Frontend
+
+### 1. Fungsi JavaScript Murni & Kontrak Fungsi (`frontend/src/utils/labUtils.js`)
+Tiga fungsi logika murni diekstrak dari komponen React agar terpisah dari tampilan dan mudah diuji secara terisolasi:
+
+1. **`formatDateTime(dateInput)`**
+   - **Seharusnya**: Mengubah tanggal valid (ISO string, timestamp, atau objek `Date`) menjadi string tanggal & jam berbahasa Indonesia (`id-ID`).
+   - **Tidak seharusnya**: Melempar `RangeError` saat input `null`, `undefined`, string kosong, atau format tanggal tidak valid — harus mengembalikan `'-'`.
+2. **`validateItemForm(form)`**
+   - **Seharusnya**: Mengembalikan `{ valid: true, errors: [] }` jika `itemName`, `storagePlace`, `note`, dan `location` terisi (setelah di-`trim`) serta `division` merupakan salah satu dari `AUV`, `ROV`, `KRSTI`, atau `KKI`.
+   - **Tidak seharusnya**: Meloloskan input yang hanya berisi spasi, objek `null`, nama barang melebihi 120 karakter, atau divisi di luar 4 divisi lab robotik.
+3. **`filterLabItems(items, { division, search })`**
+   - **Seharusnya**: Mengembalikan array baru berisi daftar barang yang sesuai dengan filter divisi (`'ALL'` menampilkan semua) dan kata kunci pencarian (*case-insensitive*) pada `itemName`, `storagePlace`, `memberName`, atau `note`.
+   - **Tidak seharusnya**: Memutasi array asli atau menyebabkan error jika `items` bukan array.
+
+### 2. Unit Testing dengan Vitest (`frontend/src/utils/labUtils.test.js`)
+Pengujian menggunakan **Vitest** dengan pola **Arrange–Act–Assert (AAA)** mencakup **12 test case** (4 test case per fungsi, terdiri dari *happy path* dan *edge case / invalid input*).
+
+Menjalankan test:
+```bash
+cd frontend
+npm run test
+```
+Hasil: **1 test file passed · 12 passed (12)**.
+
+*(Lampirkan screenshot hasil `npm run test` di sini — misalnya paste gambar di GitHub atau simpan sebagai `docs/screenshots/unit-test.png`)*
+
+### 3. Optimisasi Performa yang Diterapkan
+1. **Optimisasi Gambar (`frontend/src/components/ItemCard.jsx` & `App.jsx`)**: Menambahkan atribut `loading="lazy"`, `decoding="async"`, dimensi eksplisit `width={480} height={176}` untuk mencegah *layout shift* (CLS), serta kompresi gambar *evidence* (`maxWidth: 720px`, JPEG quality `0.72`).
+2. **Debouncing Pencarian (`frontend/src/hooks/useDebounce.js`)**: Menunda pemrosesan kata kunci pencarian selama `300ms` agar proses filter tidak dijalankan pada setiap ketikan huruf.
+3. **Menghindari Render Ulang Berlebihan (`ItemCard.jsx` & `App.jsx`)**: Membungkus komponen `ItemCard` dengan `React.memo`, menggunakan `useMemo` untuk `filteredItems` & `visibleItems`, serta `useCallback` untuk handler aksi (`handleEdit`, `handleDelete`, `handlePreview`).
+4. **Pagination / "Muat Lebih Banyak" (`App.jsx`)**: Merender bertahap 6 kartu per halaman (`PAGE_SIZE = 6`) dengan tombol *Muat Lebih Banyak* alih-alih merender seluruh daftar sekaligus.
+
+### 4. Hasil Audit Performa Lighthouse (Sebelum vs Sesudah)
+
+**Rekomendasi teratas sebelum optimisasi (`lighthouse-before.pdf`):**
+- *Minify JavaScript* (Est. savings 974 KiB)
+- *Reduce unused JavaScript* (Est. savings 709 KiB)
+- *Avoid long main-thread tasks* (5 long tasks ditemukan)
+
+| Metrik Lighthouse | Sebelum Optimisasi | Sesudah Optimisasi | Perubahan |
+| :--- | :---: | :---: | :--- |
+| **Performance Score** | **90** | **100** | **+10 poin** |
+| **First Contentful Paint (FCP)** | 0.8 s | 0.8 s | Stabil cepat |
+| **Largest Contentful Paint (LCP)** | 0.8 s | 0.8 s | Stabil cepat |
+| **Total Blocking Time (TBT)** | 290 ms | **0 ms** | **-290 ms (100% lebih ringan)** |
+| **Cumulative Layout Shift (CLS)** | 0 | 0 | Stabil (tanpa pergeseran layout) |
+| **Speed Index** | 4.9 s | **0.8 s** | **-4.1 s (~6x lebih cepat)** |
+| **Long Main-Thread Tasks** | 5 tasks | **1 task** | Berkurang signifikan |
+| **Reduce Unused JavaScript** | Est. 709 KiB | **Est. 44 KiB** | Jauh lebih efisien |
+| **Passed Audits** | 21 | **24** | +3 audit lulus |
+
+**Analisis Dampak Optimisasi:**
+Kombinasi memoization (`React.memo`, `useMemo`, `useCallback`), debouncing pencarian, lazy-loading gambar, pagination bertahap, serta pengujian pada *production build* yang ter-minify berhasil memangkas beban eksekusi *main thread* secara drastis: **Total Blocking Time turun dari 290 ms menjadi 0 ms**, **Speed Index membaik dari 4.9 s menjadi 0.8 s**, dan **skor Performance meningkat dari 90 menjadi 100**.
+
+**Lampiran Laporan Lighthouse Lengkap:**
+- [Laporan Lighthouse Sebelum Optimisasi (PDF)](docs/screenshots/lighthouse-before.pdf)
+- [Laporan Lighthouse Sesudah Optimisasi (PDF)](docs/screenshots/lighthouse-after.pdf)
+
 
 
 
