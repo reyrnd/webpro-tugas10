@@ -1,0 +1,9 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Environment variables (JANGAN di-commit)
+.env
+.env.local
+.env.*.local

@@ -8,19 +8,20 @@ import {
   Plus,
   Search,
   Shield,
+  Sparkles,
   User,
   Users,
   X,
 } from 'lucide-react';
 import ItemCard from './components/ItemCard.jsx';
 import { useDebounce } from './hooks/useDebounce.js';
+import { API_URL } from './lib/api.js';
 import {
   DIVISIONS,
   filterLabItems,
   validateItemForm,
 } from './utils/labUtils.js';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const TOKEN_KEY = 'lab_robotik_token';
 const USER_KEY = 'lab_robotik_user';
 const PAGE_SIZE = 6;
@@ -310,6 +311,12 @@ export default function App() {
   const [showFormMobile, setShowFormMobile] = useState(false);
   const [previewImage, setPreviewImage] = useState(null);
 
+  // State Asisten AI (Human-in-the-Loop)
+  const [aiRawText, setAiRawText] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiDraftNotice, setAiDraftNotice] = useState('');
+
   const isPengurus = user?.role === 'PENGURUS';
 
   const handleAuthSuccess = (newToken, newUser) => {
@@ -594,6 +601,8 @@ export default function App() {
       );
       setForm({ ...EMPTY_FORM, division: user.division });
       setEditingId(null);
+      setAiDraftNotice('');
+      setAiRawText('');
       setShowFormMobile(false);
       await fetchData();
     } catch (err) {
@@ -606,7 +615,69 @@ export default function App() {
   const handleCancelEdit = () => {
     setEditingId(null);
     setForm({ ...EMPTY_FORM, division: user.division });
+    setAiDraftNotice('');
     setShowFormMobile(false);
+  };
+
+  const handleGenerateAiDraft = async () => {
+    const trimmed = aiRawText.trim();
+    if (trimmed.length < 5) {
+      setAiError('Tulis deskripsi minimal 5 karakter agar AI dapat membuat draf.');
+      return;
+    }
+
+    setAiLoading(true);
+    setAiError('');
+    setAiDraftNotice('');
+
+    try {
+      const res = await fetch(`${API_URL}/ai/parse-item`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ rawText: trimmed }),
+      });
+
+      if (res.status === 401) {
+        handleLogout();
+        return;
+      }
+
+      const json = await res.json();
+      if (!res.ok) {
+        const msg = Array.isArray(json.message)
+          ? json.message.join(', ')
+          : json.message || 'Gagal memproses permintaan ke layanan AI.';
+        throw new Error(msg);
+      }
+
+      const draft = json.data;
+      // Prinsip Human-in-the-Loop: HANYA mengisi draf form, TIDAK langsung simpan ke DB
+      setForm((prev) => ({
+        ...prev,
+        itemName: draft.itemName || prev.itemName,
+        storagePlace: draft.storagePlace || prev.storagePlace,
+        division:
+          isPengurus && draft.division ? draft.division : prev.division,
+        note: draft.note || prev.note,
+      }));
+
+      setAiDraftNotice(
+        draft.fallbackUsed
+          ? 'Draf dibuat dengan nilai fallback aman. Periksa dan lengkapi form sebelum klik Simpan Barang.'
+          : 'Draf diisi oleh AI (belum tersimpan). Periksa kembali lalu klik Simpan Barang untuk konfirmasi.',
+      );
+    } catch (err) {
+      setAiError(
+        err.message === 'Failed to fetch'
+          ? 'Tidak dapat terhubung ke server backend untuk memanggil layanan AI.'
+          : err.message,
+      );
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   return (
@@ -876,6 +947,46 @@ export default function App() {
                       >
                         Batal
                       </button>
+                    )}
+                  </div>
+
+                  {/* Bantuan AI — Human-in-the-Loop */}
+                  <div className="mb-4 rounded-lg border border-stone-200 bg-stone-50/80 p-3">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-800">
+                        <Sparkles className="h-3.5 w-3.5 text-red-600" />
+                        Bantuan AI (Buat Draf dari Teks Bebas)
+                      </span>
+                      <span className="text-[10px] font-medium text-stone-400">
+                        Human-in-the-loop
+                      </span>
+                    </div>
+                    <textarea
+                      rows={2}
+                      placeholder="Contoh: Simpan baterai LiPo 4S divisi AUV di Lemari A Rak 2, baru di-charge 80%"
+                      value={aiRawText}
+                      onChange={(e) => setAiRawText(e.target.value)}
+                      className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-xs text-stone-900 placeholder-stone-400 focus:border-red-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleGenerateAiDraft}
+                      disabled={aiLoading}
+                      className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-60"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {aiLoading ? 'Membuat Draf AI...' : 'Buat Draf Otomatis'}
+                    </button>
+
+                    {aiError && (
+                      <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-700">
+                        {aiError}
+                      </p>
+                    )}
+                    {aiDraftNotice && (
+                      <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                        {aiDraftNotice}
+                      </p>
                     )}
                   </div>
 
