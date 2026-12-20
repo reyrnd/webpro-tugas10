@@ -1,4 +1,4 @@
-<img width="1297" height="747" alt="image" src="https://github.com/user-attachments/assets/9fe4b751-c780-429f-ad46-8f1068ee4e2e" /># Lab Robotik Storage — Sistem Penyimpanan Barang Lab (AUV · ROV · KRSTI · KKI)
+# Lab Robotik Storage — Sistem Penyimpanan Barang Lab (AUV · ROV · KRSTI · KKI)
 
 ## Deskripsi Proyek
 Aplikasi web fullstack untuk mencatat dan melacak penyimpanan barang di **Laboratorium Robotik** yang memiliki 4 divisi (**AUV**, **ROV**, **KRSTI**, dan **KKI**). Setiap kali anggota lab menyimpan barang, sistem mencatat:
