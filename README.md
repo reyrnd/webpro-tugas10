@@ -1,4 +1,4 @@
-# Lab Robotik Storage — Sistem Penyimpanan Barang Lab (AUV · ROV · KRSTI · KKI)
+<img width="1297" height="747" alt="image" src="https://github.com/user-attachments/assets/9fe4b751-c780-429f-ad46-8f1068ee4e2e" /># Lab Robotik Storage — Sistem Penyimpanan Barang Lab (AUV · ROV · KRSTI · KKI)
 
 ## Deskripsi Proyek
 Aplikasi web fullstack untuk mencatat dan melacak penyimpanan barang di **Laboratorium Robotik** yang memiliki 4 divisi (**AUV**, **ROV**, **KRSTI**, dan **KKI**). Setiap kali anggota lab menyimpan barang, sistem mencatat:
@@ -118,7 +118,8 @@ npm run test
 ```
 Hasil: **1 test file passed · 12 passed (12)**.
 
-*(Lampirkan screenshot hasil `npm run test` di sini — misalnya paste gambar di GitHub atau simpan sebagai `docs/screenshots/unit-test.png`)*
+<img width="1297" height="747" alt="image" src="https://github.com/user-attachments/assets/0d5afc58-dd17-4632-be00-b43262b8c939" />
+
 
 ### 3. Optimisasi Performa yang Diterapkan
 1. **Optimisasi Gambar (`frontend/src/components/ItemCard.jsx` & `App.jsx`)**: Menambahkan atribut `loading="lazy"`, `decoding="async"`, dimensi eksplisit `width={480} height={176}` untuk mencegah *layout shift* (CLS), serta kompresi gambar *evidence* (`maxWidth: 720px`, JPEG quality `0.72`).
@@ -150,7 +151,11 @@ Kombinasi memoization (`React.memo`, `useMemo`, `useCallback`), debouncing penca
 
 **Lampiran Laporan Lighthouse Lengkap:**
 - [Laporan Lighthouse Sebelum Optimisasi (PDF)](docs/screenshots/lighthouse-before.pdf)
+  <img width="724" height="524" alt="image" src="https://github.com/user-attachments/assets/c76e1c9b-15f1-4a4b-84ed-04f3d6fab139" />
+
 - [Laporan Lighthouse Sesudah Optimisasi (PDF)](docs/screenshots/lighthouse-after.pdf)
+  <img width="709" height="509" alt="image" src="https://github.com/user-attachments/assets/ca1e455f-0786-4ac1-b340-b389d179e54b" />
+
 
 
 
