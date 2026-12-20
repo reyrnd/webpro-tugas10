@@ -1,26 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Camera,
-  Clock,
-  Edit3,
   Lock,
   LogOut,
-  MapPin,
   Navigation,
   Plus,
   Search,
   Shield,
-  Trash2,
   User,
   Users,
   X,
 } from 'lucide-react';
+import ItemCard from './components/ItemCard.jsx';
+import { useDebounce } from './hooks/useDebounce.js';
+import {
+  DIVISIONS,
+  filterLabItems,
+  validateItemForm,
+} from './utils/labUtils.js';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-const DIVISIONS = ['AUV', 'ROV', 'KRSTI', 'KKI'];
 const TOKEN_KEY = 'lab_robotik_token';
 const USER_KEY = 'lab_robotik_user';
+const PAGE_SIZE = 6;
 
 const EMPTY_FORM = {
   itemName: '',
@@ -31,21 +34,14 @@ const EMPTY_FORM = {
   evidenceImage: '',
 };
 
-function formatDateTime(dateInput) {
-  const date = new Date(dateInput);
-  return new Intl.DateTimeFormat('id-ID', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
-}
-
 function stampEvidenceImage(file, locationText) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (event) => {
       const img = new Image();
       img.onload = () => {
-        const maxWidth = 960;
+        // Optimisasi gambar: batasi lebar maksimal 720px & kompresi JPEG 0.72
+        const maxWidth = 720;
         const scale = img.width > maxWidth ? maxWidth / img.width : 1;
         const width = Math.round(img.width * scale);
         const height = Math.round(img.height * scale);
@@ -56,7 +52,7 @@ function stampEvidenceImage(file, locationText) {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
 
-        const barHeight = Math.max(52, Math.round(height * 0.11));
+        const barHeight = Math.max(48, Math.round(height * 0.11));
         ctx.fillStyle = 'rgba(24, 24, 27, 0.78)';
         ctx.fillRect(0, height - barHeight, width, barHeight);
 
@@ -65,16 +61,16 @@ function stampEvidenceImage(file, locationText) {
           timeStyle: 'medium',
         }).format(new Date());
 
-        const fontSize = Math.max(13, Math.round(width * 0.018));
+        const fontSize = Math.max(12, Math.round(width * 0.019));
         ctx.fillStyle = '#ffffff';
         ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
         ctx.fillText(timestamp, 14, height - barHeight + fontSize + 8);
 
         ctx.fillStyle = '#fca5a5';
-        ctx.font = `500 ${Math.max(12, fontSize - 1)}px system-ui, -apple-system, sans-serif`;
+        ctx.font = `500 ${Math.max(11, fontSize - 1)}px system-ui, -apple-system, sans-serif`;
         ctx.fillText(locationText || 'Lab Robotik', 14, height - 10);
 
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
       };
       img.onerror = reject;
       img.src = event.target.result;
@@ -288,7 +284,7 @@ export default function App() {
     }
   });
 
-  const [activeTab, setActiveTab] = useState('items'); // 'items' | 'members'
+  const [activeTab, setActiveTab] = useState('items');
   const [items, setItems] = useState([]);
   const [members, setMembers] = useState([]);
   const [stats, setStats] = useState({
@@ -298,6 +294,9 @@ export default function App() {
   });
   const [selectedDivision, setSelectedDivision] = useState('ALL');
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
   const [loading, setLoading] = useState(false);
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [updatingRoleId, setUpdatingRoleId] = useState(null);
@@ -340,16 +339,10 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams();
-      if (isPengurus && selectedDivision !== 'ALL') {
-        params.set('division', selectedDivision);
-      }
-      if (search.trim()) params.set('search', search.trim());
-
       const headers = { Authorization: `Bearer ${token}` };
 
       const [itemsRes, statsRes] = await Promise.all([
-        fetch(`${API_URL}/items${params.toString() ? `?${params}` : ''}`, { headers }),
+        fetch(`${API_URL}/items`, { headers }),
         fetch(`${API_URL}/items/stats`, { headers }),
       ]);
 
@@ -375,7 +368,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [token, user, isPengurus, selectedDivision, search, handleLogout]);
+  }, [token, user, handleLogout]);
 
   const fetchMembers = useCallback(async () => {
     if (!token || !isPengurus) return;
@@ -402,14 +395,77 @@ export default function App() {
   useEffect(() => {
     if (!token || !user) return;
     if (activeTab === 'items') {
-      const timer = setTimeout(() => {
-        fetchData();
-      }, 150);
-      return () => clearTimeout(timer);
+      fetchData();
     } else if (activeTab === 'members' && isPengurus) {
       fetchMembers();
     }
   }, [fetchData, fetchMembers, token, user, activeTab, isPengurus]);
+
+  // Reset pagination ketika filter divisi atau kata kunci pencarian berubah
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [selectedDivision, debouncedSearch]);
+
+  // Optimisasi: gunakan useMemo + fungsi murni filterLabItems + debouncedSearch
+  const filteredItems = useMemo(() => {
+    const activeDivision = isPengurus ? selectedDivision : user?.division || 'ALL';
+    return filterLabItems(items, {
+      division: activeDivision,
+      search: debouncedSearch,
+    });
+  }, [items, isPengurus, selectedDivision, user?.division, debouncedSearch]);
+
+  // Optimisasi pagination: hanya render sejumlah visibleCount item terlebih dahulu
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, visibleCount),
+    [filteredItems, visibleCount],
+  );
+
+  const hasMoreItems = filteredItems.length > visibleCount;
+
+  const handleEdit = useCallback((item) => {
+    setEditingId(item.id);
+    setForm({
+      itemName: item.itemName,
+      storagePlace: item.storagePlace,
+      division: item.division,
+      note: item.note,
+      location: item.location,
+      evidenceImage: item.evidenceImage || '',
+    });
+    setShowFormMobile(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleDelete = useCallback(
+    async (item) => {
+      const ok = window.confirm(
+        `Hapus "${item.itemName}" (${item.storagePlace}) dari inventaris lab?`,
+      );
+      if (!ok) return;
+
+      try {
+        const res = await fetch(`${API_URL}/items/${item.id}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) {
+          handleLogout();
+          return;
+        }
+        if (!res.ok) throw new Error('Gagal menghapus barang');
+        setSuccessMsg(`"${item.itemName}" berhasil dihapus.`);
+        await fetchData();
+      } catch (err) {
+        setError(err.message);
+      }
+    },
+    [token, handleLogout, fetchData],
+  );
+
+  const handlePreview = useCallback((item) => {
+    setPreviewImage(item);
+  }, []);
 
   if (!token || !user) {
     return <AuthScreen onAuthSuccess={handleAuthSuccess} />;
@@ -482,9 +538,19 @@ export default function App() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setSubmitting(true);
     setError('');
     setSuccessMsg('');
+
+    const validation = validateItemForm({
+      ...form,
+      division: isPengurus ? form.division : user.division,
+    });
+    if (!validation.valid) {
+      setError(validation.errors.join('. '));
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
       const url = editingId ? `${API_URL}/items/${editingId}` : `${API_URL}/items`;
@@ -534,43 +600,6 @@ export default function App() {
       setError(err.message);
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleEdit = (item) => {
-    setEditingId(item.id);
-    setForm({
-      itemName: item.itemName,
-      storagePlace: item.storagePlace,
-      division: item.division,
-      note: item.note,
-      location: item.location,
-      evidenceImage: item.evidenceImage || '',
-    });
-    setShowFormMobile(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleDelete = async (item) => {
-    const ok = window.confirm(
-      `Hapus "${item.itemName}" (${item.storagePlace}) dari inventaris lab?`,
-    );
-    if (!ok) return;
-
-    try {
-      const res = await fetch(`${API_URL}/items/${item.id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) {
-        handleLogout();
-        return;
-      }
-      if (!res.ok) throw new Error('Gagal menghapus barang');
-      setSuccessMsg(`"${item.itemName}" berhasil dihapus.`);
-      await fetchData();
-    } catch (err) {
-      setError(err.message);
     }
   };
 
@@ -666,7 +695,6 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        {/* Notifikasi */}
         {error && (
           <div className="mb-4 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             <span>{error}</span>
@@ -690,7 +718,6 @@ export default function App() {
           </div>
         )}
 
-        {/* PANEL KELOLA ANGGOTA (KHUSUS PENGURUS) */}
         {activeTab === 'members' && isPengurus ? (
           <section className="rounded-xl border border-stone-200 bg-white">
             <div className="border-b border-stone-100 px-5 py-4">
@@ -768,7 +795,6 @@ export default function App() {
           </section>
         ) : (
           <>
-            {/* Statistik */}
             <section
               className={`mb-6 grid gap-3 ${
                 isPengurus ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-1 sm:grid-cols-2'
@@ -836,7 +862,6 @@ export default function App() {
             </section>
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              {/* Form Input */}
               <section className={`lg:col-span-4 ${showFormMobile ? 'block' : 'hidden lg:block'}`}>
                 <div className="sticky top-20 rounded-xl border border-stone-200 bg-white p-5">
                   <div className="mb-4 flex items-center justify-between border-b border-stone-100 pb-3">
@@ -957,7 +982,7 @@ export default function App() {
                           Ambil Foto atau Pilih Gambar
                         </span>
                         <span className="mt-0.5 text-[11px] text-stone-400">
-                          Otomatis tercatat jam & lokasi penyimpanan
+                          Otomatis terkompresi dengan stempel jam & lokasi
                         </span>
                         <input
                           type="file"
@@ -973,6 +998,8 @@ export default function App() {
                           <img
                             src={form.evidenceImage}
                             alt="Preview Evidence"
+                            loading="lazy"
+                            decoding="async"
                             className="max-h-44 w-full object-cover"
                           />
                           <button
@@ -1001,7 +1028,6 @@ export default function App() {
                 </div>
               </section>
 
-              {/* Daftar Barang */}
               <section className="lg:col-span-8">
                 <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="relative flex-1">
@@ -1039,7 +1065,7 @@ export default function App() {
                   <div className="rounded-xl border border-stone-200 bg-white p-10 text-center text-sm text-stone-500">
                     Memuat data inventaris...
                   </div>
-                ) : items.length === 0 ? (
+                ) : filteredItems.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-stone-300 bg-white p-10 text-center">
                     <Archive className="mx-auto mb-2.5 h-8 w-8 text-stone-300" />
                     <p className="text-sm font-medium text-stone-700">Belum ada barang tersimpan</p>
@@ -1048,92 +1074,31 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    {items.map((item) => (
-                      <article
-                        key={item.id}
-                        className="flex flex-col overflow-hidden rounded-xl border border-stone-200 bg-white transition hover:border-stone-300"
-                      >
-                        {item.evidenceImage ? (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewImage(item)}
-                            className="group relative h-44 w-full overflow-hidden border-b border-stone-100 bg-stone-100"
-                          >
-                            <img
-                              src={item.evidenceImage}
-                              alt={item.itemName}
-                              className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                            />
-                            <span className="absolute top-2.5 left-2.5 rounded-md bg-white/95 px-2.5 py-1 text-xs font-semibold text-stone-900 shadow-xs">
-                              {item.storagePlace}
-                            </span>
-                          </button>
-                        ) : (
-                          <div className="flex items-center justify-between border-b border-stone-100 bg-stone-50 px-4 py-3">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-800">
-                              <Archive className="h-3.5 w-3.5 text-red-600" />
-                              {item.storagePlace}
-                            </span>
-                            <span className="text-[11px] text-stone-400">Tanpa foto</span>
-                          </div>
-                        )}
+                  <>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      {visibleItems.map((item) => (
+                        <ItemCard
+                          key={item.id}
+                          item={item}
+                          onEdit={handleEdit}
+                          onDelete={handleDelete}
+                          onPreview={handlePreview}
+                        />
+                      ))}
+                    </div>
 
-                        <div className="flex flex-1 flex-col p-4">
-                          <div className="mb-2 flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-semibold leading-snug text-stone-900">
-                              {item.itemName}
-                            </h3>
-                            <span className="shrink-0 rounded-md bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
-                              {item.division}
-                            </span>
-                          </div>
-
-                          <p className="mb-3 rounded-lg bg-stone-50 px-3 py-2 text-xs leading-relaxed text-stone-600">
-                            {item.note}
-                          </p>
-
-                          <div className="mt-auto space-y-1.5 border-t border-stone-100 pt-3 text-xs text-stone-500">
-                            <div className="flex items-center gap-2">
-                              <User className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                              <span className="truncate">
-                                <strong className="font-medium text-stone-800">
-                                  {item.memberName}
-                                </strong>
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <MapPin className="h-3.5 w-3.5 shrink-0 text-red-500" />
-                              <span className="truncate">{item.location}</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <Clock className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                              <span>{formatDateTime(item.storedAt)}</span>
-                            </div>
-                          </div>
-
-                          <div className="mt-3.5 flex gap-2 border-t border-stone-100 pt-3">
-                            <button
-                              type="button"
-                              onClick={() => handleEdit(item)}
-                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-stone-200 bg-white py-1.5 text-xs font-medium text-stone-700 transition hover:border-stone-300 hover:bg-stone-50"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(item)}
-                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Hapus
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
+                    {hasMoreItems && (
+                      <div className="mt-5 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                          className="rounded-lg border border-stone-300 bg-white px-5 py-2 text-xs font-medium text-stone-700 transition hover:border-red-600 hover:text-red-700"
+                        >
+                          Muat Lebih Banyak ({filteredItems.length - visibleCount} tersisa)
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </section>
             </div>
@@ -1141,7 +1106,6 @@ export default function App() {
         )}
       </main>
 
-      {/* Lightbox Preview Foto */}
       {previewImage && (
         <div
           onClick={() => setPreviewImage(null)}
@@ -1154,6 +1118,7 @@ export default function App() {
             <img
               src={previewImage.evidenceImage}
               alt={previewImage.itemName}
+              decoding="async"
               className="max-h-[75vh] w-full bg-stone-950 object-contain"
             />
             <div className="flex items-center justify-between gap-4 p-4">
