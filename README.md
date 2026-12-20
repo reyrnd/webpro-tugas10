@@ -93,7 +93,7 @@ Frontend berjalan di `http://localhost:3000`.
 
 ---
 
-## Bab 12 — Unit Testing & Optimisasi Performa Frontend
+## Tugas 12 — Unit Testing & Optimisasi Performa Frontend
 
 ### 1. Fungsi JavaScript Murni & Kontrak Fungsi (`frontend/src/utils/labUtils.js`)
 Tiga fungsi logika murni diekstrak dari komponen React agar terpisah dari tampilan dan mudah diuji secara terisolasi:
